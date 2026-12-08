@@ -67,6 +67,11 @@ final class BrowseModel {
         isRefreshing = false
     }
 
+    /// Clears cached lists, e.g. after signing in or out of a search session.
+    func clearCache() {
+        cache.removeAll()
+    }
+
     /// Requests the first page. A list already on screen for the same request stays visible until the new one arrives.
     func load(isSearch: Bool) async {
         let key = requestKey
@@ -85,6 +90,7 @@ final class BrowseModel {
         isLoading = true
         defer { if generation == token { isLoading = false } }
         do {
+            if isSearch { await DouyinSession.shared.apply(to: service) }
             let platforms = selectedPlatform.map { Set([$0]) } ?? Set(LivePlatform.allCases.filter { isSearch ? $0.supportsSearch : $0.supportsDiscovery })
             let result = try await service.discover(platforms: platforms, keyword: isSearch ? keyword : "", category: isSearch ? nil : selectedCategory)
             guard generation == token else { return }

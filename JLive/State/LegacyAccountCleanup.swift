@@ -3,7 +3,7 @@ import Security
 import WebKit
 
 /// Remove the login sessions retired after 0.5.0 once. The optional Bilibili
-/// playback login uses a separate keychain item and is not part of this cleanup.
+/// playback login and Douyin search login use separate keychain items and are not part of this cleanup.
 enum LegacyAccountCleanup {
     @MainActor static func run(defaults: UserDefaults = .standard) {
         let done = "jlive.legacyAccountsRemoved"

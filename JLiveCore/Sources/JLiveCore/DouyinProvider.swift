@@ -134,6 +134,7 @@ public actor DouyinProvider: LiveProvider {
     }
 
     public func setCredentials(_ credentials: DouyinCredentials?) async {
+        guard self.credentials != credentials else { return }
         self.credentials = credentials
         credentialRevision = UUID()
         searchSessions.removeAll()
@@ -498,7 +499,7 @@ func balancedObject(after marker: String, in text: String) -> String? {
     return nil
 }
 
-public struct DouyinCredentials: Codable, Sendable {
+public struct DouyinCredentials: Codable, Equatable, Sendable {
     public let cookie: String
     public init(cookie: String) { self.cookie = cookie }
     public static let userAgent = "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.5845.97 Safari/537.36 Core/1.116.567.400 QQBrowser/19.7.6764.400"

@@ -7,11 +7,13 @@ struct BrowseView: View {
     @State private var model: BrowseModel
     @State private var showingAddRoom = false
     @State private var showingSearch = false
+    @State private var showingDouyinLogin = false
     @State private var categoryPlatform: LivePlatform?
     @State private var searchText = ""
     @State private var directRoom: LiveRoom?
     @FocusState private var searchFocused: Bool
     @Environment(\.dismiss) private var dismiss
+    private let douyinSession = DouyinSession.shared
 
     init(service: LiveService, isSearch: Bool) {
         self.service = service
@@ -71,6 +73,15 @@ struct BrowseView: View {
             }
         }
         .onDisappear { searchFocused = false }
+        .onChange(of: douyinSession.revision) {
+            model.clearCache()
+            if isSearch && !model.keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Task { await model.load(isSearch: true) }
+            }
+        }
+        .sheet(isPresented: $showingDouyinLogin) {
+            DouyinLoginView(service: service)
+        }
         .sheet(item: $categoryPlatform) { platform in
             CategoriesView(platform: platform, service: service, selection: model.selectedCategory) { category in
                 model.selectedCategory = category
@@ -150,12 +161,31 @@ struct BrowseView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if isSearch && model.selectedPlatform?.supportsSearch == false {
-            EmptyState(symbol: "link", title: "通过链接打开抖音直播", message: "点右上角输入链接或房间号")
+        if isSearch && model.keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if model.selectedPlatform == .douyin && !douyinSession.isLoggedIn {
+                VStack(spacing: JLiveLayout.itemSpacing) {
+                    Image(systemName: "person.crop.circle.badge.exclamationmark")
+                        .font(.system(size: 36, weight: .light)).foregroundStyle(JLiveTheme.accent)
+                        .frame(width: 82, height: 82).background(JLiveTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 24))
+                    Text("登录抖音后可搜索直播间").font(.headline)
+                    Text("也可点右上角通过链接或房间号打开").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button {
+                        searchFocused = false
+                        showingDouyinLogin = true
+                    } label: {
+                        Text("登录抖音").font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 20).frame(minHeight: 36)
+                    }
+                    .buttonStyle(.borderedProminent).tint(JLiveTheme.color(.douyin))
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("douyinSearchLogin")
+                }
+                .padding(30).frame(maxWidth: .infinity).padding(.vertical, 40)
                 .contentShape(Rectangle()).onTapGesture { searchFocused = false }
-        } else if isSearch && model.keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            EmptyState(symbol: "magnifyingglass", title: "输入关键词搜索")
-                .contentShape(Rectangle()).onTapGesture { searchFocused = false }
+            } else {
+                EmptyState(symbol: "magnifyingglass", title: "输入关键词搜索")
+                    .contentShape(Rectangle()).onTapGesture { searchFocused = false }
+            }
         } else {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
@@ -172,6 +202,17 @@ struct BrowseView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(model.issues) { issue in
                             Text("\(issue.platform.name)：\(issue.message)").font(.caption).foregroundStyle(.secondary)
+                            if issue.platform == .douyin && issue.requiresLogin {
+                                Button(douyinSession.isLoggedIn ? "重新登录抖音" : "登录抖音") {
+                                    searchFocused = false
+                                    showingDouyinLogin = true
+                                }
+                                .font(.subheadline.weight(.semibold))
+                                .accessibilityIdentifier("douyinSearchLogin")
+                            }
+                            if isSearch && issue.platform == .douyin, let url = douyinWebSearchURL {
+                                Link("在抖音官网搜索", destination: url).font(.caption)
+                            }
                         }
                         Button("重新加载") { Task { await model.load(isSearch: isSearch) } }.font(.caption.bold())
                     }
@@ -201,6 +242,12 @@ struct BrowseView: View {
                 }
             }
         }
+    }
+    private var douyinWebSearchURL: URL? {
+        let base = URL(string: "https://www.douyin.com/search/")!
+        var url = URLComponents(url: base.appendingPathComponent(model.keyword), resolvingAgainstBaseURL: false)
+        url?.queryItems = [URLQueryItem(name: "type", value: "live")]
+        return url?.url
     }
 }
 

@@ -8,6 +8,8 @@ struct SettingsView: View {
     @State private var importing = false
     @State private var backup: LibraryBackupDocument?
     @State private var message: String?
+    @State private var showingDouyinLogin = false
+    private let douyinSession = DouyinSession.shared
 
     /// Taken from the bundle so the number follows `MARKETING_VERSION` in project.yml.
     private static var version: String {
@@ -55,6 +57,20 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("wifiQualityPicker")
                 }
+                Section("抖音账号") {
+                    if douyinSession.isLoggedIn {
+                        Label("已登录抖音（用于搜索直播间）", systemImage: "person.crop.circle.badge.checkmark")
+                        Button("退出抖音登录", role: .destructive) {
+                            Task { await douyinSession.signOut(from: service) }
+                        }
+                        .accessibilityIdentifier("settingsDouyinLogout")
+                    } else {
+                        Button("登录抖音") { showingDouyinLogin = true }
+                            .accessibilityIdentifier("settingsDouyinLogin")
+                    }
+                    Text("关键词搜索需要登录。登录信息只保存在本机，推荐、分区和观看直播无需登录。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("收藏备份") {
                     Button("导出收藏") {
                         do { backup = LibraryBackupDocument(data: try library.backup()); exporting = true }
@@ -72,6 +88,9 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("我的")
+            .sheet(isPresented: $showingDouyinLogin) {
+                DouyinLoginView(service: service)
+            }
             .fileExporter(isPresented: $exporting, document: backup, contentType: .json, defaultFilename: "JLive-收藏") { result in
                 if case .failure(let error) = result { message = error.localizedDescription }
             }

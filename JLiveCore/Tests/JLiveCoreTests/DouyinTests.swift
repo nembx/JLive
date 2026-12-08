@@ -58,6 +58,8 @@ struct DouyinTests {
         await provider.setCredentials(DouyinCredentials(cookie: "sessionid=test-account; ttwid=account-guest"))
         let first = try await provider.search(keyword: "游戏", page: 1)
         #expect(first.rooms.map(\.roomID) == ["123"])
+        // Re-applying identical credentials must keep the pagination cursor intact.
+        await provider.setCredentials(DouyinCredentials(cookie: "sessionid=test-account; ttwid=account-guest"))
         _ = try await provider.search(keyword: "游戏", page: 2)
         let requests = await client.requests
         #expect(requests.count == 2)

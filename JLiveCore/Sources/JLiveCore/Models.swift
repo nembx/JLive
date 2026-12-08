@@ -27,8 +27,7 @@ public enum LivePlatform: String, CaseIterable, Codable, Identifiable, Sendable 
         }
     }
     public var supportsDiscovery: Bool { true }
-    /// Douyin only answers keyword search for logged-in accounts, and JLive works without accounts.
-    public var supportsSearch: Bool { self != .douyin }
+    public var supportsSearch: Bool { true }
     public var supportsNativePlayback: Bool { true }
     public var supportsChat: Bool { true }
 

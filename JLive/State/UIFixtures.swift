@@ -11,7 +11,7 @@ enum UIFixtures {
     ]
     /// Saved as offline. The fixture platform reports it live, like a streamer who started after the last visit.
     static let startedRoom = LiveRoom(platform: .bilibili, roomID: "4", title: "刚刚开播的直播间", streamer: "主播四", isLive: false)
-    static var service: LiveService { LiveService(providers: [FixtureProvider()]) }
+    static var service: LiveService { LiveService(providers: [FixtureProvider(), LoginRequiredFixtureProvider()]) }
     static var qrTransport: any BilibiliQRTransport { FixtureQRTransport() }
     @MainActor static func library() -> LibraryStore {
         let suite = "jlive-ui-fixtures"
@@ -82,5 +82,11 @@ private actor FixtureProvider: LiveProvider {
         }
         return PlaybackInfo(lines: lines, qualities: [StreamQuality(id: 0, name: "原画")], currentQuality: 0, headers: [:])
     }
+}
+
+private struct LoginRequiredFixtureProvider: LiveProvider {
+    let platform = LivePlatform.douyin
+    func recommendations(page: Int) async throws -> RoomPage { RoomPage(rooms: [], hasMore: false) }
+    func search(keyword: String, page: Int) async throws -> RoomPage { throw LiveError.loginRequired(.douyin) }
 }
 #endif

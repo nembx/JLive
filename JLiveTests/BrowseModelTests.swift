@@ -17,19 +17,19 @@ final class BrowseModelTests: XCTestCase {
         XCTAssertTrue(model.issues.isEmpty)
     }
 
-    func testCombinedSearchSkipsDouyinWhichNeedsAnAccount() async {
+    func testCombinedSearchIncludesDouyin() async {
         let bili = BrowseProvider(platform: .bilibili)
         let douyin = BrowseProvider(platform: .douyin)
         let model = BrowseModel(service: LiveService(providers: [bili, douyin]), platform: nil)
         model.keyword = "主播"
         await model.load(isSearch: true)
-        XCTAssertEqual(model.rooms.map(\.platform), [.bilibili])
+        XCTAssertEqual(model.rooms.map(\.platform), [.bilibili, .douyin])
         let calls = await douyin.searches
-        XCTAssertEqual(calls, 0)
+        XCTAssertEqual(calls, 1)
         XCTAssertTrue(model.issues.isEmpty)
     }
 
-    func testSelectingDouyinSearchClearsEarlierResultsWithoutRequest() async {
+    func testSelectingDouyinSearchReplacesEarlierResults() async {
         let bili = BrowseProvider(platform: .bilibili)
         let douyin = BrowseProvider(platform: .douyin)
         let model = BrowseModel(service: LiveService(providers: [bili, douyin]), platform: nil)
@@ -38,10 +38,33 @@ final class BrowseModelTests: XCTestCase {
         XCTAssertFalse(model.rooms.isEmpty)
         model.selectedPlatform = .douyin
         await model.loadIfNeeded(isSearch: true)
-        XCTAssertTrue(model.rooms.isEmpty)
+        XCTAssertEqual(model.rooms.map(\.platform), [.douyin])
         XCTAssertFalse(model.isLoading)
         let calls = await douyin.searches
-        XCTAssertEqual(calls, 0)
+        XCTAssertEqual(calls, 2)
+    }
+
+    func testLoginRequiredPreservesOtherPlatformsResultsAndClearCacheReloads() async {
+        let bili = BrowseProvider(platform: .bilibili)
+        let douyin = LoginRequiredProvider()
+        let model = BrowseModel(service: LiveService(providers: [bili, douyin]), platform: nil)
+        model.keyword = "游戏"
+        await model.loadIfNeeded(isSearch: true)
+        XCTAssertEqual(model.rooms.map(\.platform), [.bilibili])
+        XCTAssertEqual(model.issues.first?.platform, .douyin)
+        XCTAssertEqual(model.issues.first?.requiresLogin, true)
+
+        // Switching platforms and returning after login must not serve the stale login-required snapshot.
+        await douyin.setLoggedIn(true)
+        model.clearCache()
+        await model.loadIfNeeded(isSearch: true)
+        XCTAssertEqual(model.rooms.map(\.platform), [.bilibili, .douyin])
+        XCTAssertTrue(model.issues.isEmpty)
+
+        model.keyword = ""
+        await model.load(isSearch: true)
+        XCTAssertTrue(model.issues.isEmpty)
+        XCTAssertTrue(model.rooms.isEmpty)
     }
 
     func testReturningToALoadedListDoesNotRequestItAgainUntilItExpires() async {
@@ -197,6 +220,17 @@ final class BrowseModelTests: XCTestCase {
         XCTAssertEqual(model.rooms.map(\.roomID), ["86-1"])
         let calls = await provider.categoryCalls
         XCTAssertEqual(calls.count, 2, "旧请求不能删除已有分区缓存")
+    }
+}
+
+private actor LoginRequiredProvider: LiveProvider {
+    nonisolated let platform = LivePlatform.douyin
+    private var loggedIn = false
+    func setLoggedIn(_ value: Bool) { loggedIn = value }
+    func recommendations(page: Int) async throws -> RoomPage { RoomPage(rooms: [], hasMore: false) }
+    func search(keyword: String, page: Int) async throws -> RoomPage {
+        guard loggedIn else { throw LiveError.loginRequired(.douyin) }
+        return RoomPage(rooms: [LiveRoom(platform: .douyin, roomID: "99", title: "抖音直播", streamer: "抖音主播", isLive: true)], hasMore: false)
     }
 }
 
