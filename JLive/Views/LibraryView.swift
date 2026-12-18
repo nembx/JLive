@@ -7,6 +7,7 @@ struct LibraryView: View {
     @State private var filter = FavoriteFilter.live
     @State private var showingAddRoom = false
     @State private var directRoom: LiveRoom?
+    @State private var pendingDirectRoom: LiveRoom?
 
     private var rooms: [LiveRoom] { library.favorites(matching: filter) }
 
@@ -60,9 +61,17 @@ struct LibraryView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $showingAddRoom) {
-                AddRoomSheet { room in if !library.contains(room) { library.toggle(room) }; directRoom = room }
-                    .presentationDetents([.medium])
+            .sheet(isPresented: $showingAddRoom, onDismiss: {
+                if let room = pendingDirectRoom {
+                    pendingDirectRoom = nil
+                    directRoom = room
+                }
+            }) {
+                AddRoomSheet(service: service) { room in
+                    if !library.contains(room) { library.toggle(room) }
+                    pendingDirectRoom = room
+                }
+                .presentationDetents([.medium, .large])
             }
             .navigationDestination(item: $directRoom) { room in RoomDetailView(room: room, service: service) }
         }

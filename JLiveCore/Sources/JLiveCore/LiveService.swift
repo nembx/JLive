@@ -33,16 +33,36 @@ public struct DiscoveryResult: Sendable {
 }
 
 public struct LiveService: Sendable {
+    public typealias LinkResolver = @Sendable (URL) async throws -> URL
     private let providers: [LivePlatform: any LiveProvider]
     private let categoryCache = CategoryCache()
+    private let linkResolver: LinkResolver
 
-    public init(providers: [any LiveProvider]) {
+    public init(providers: [any LiveProvider], linkResolver: @escaping LinkResolver = { try await HTTPClient().resolveRedirect($0) }) {
         self.providers = Dictionary(providers.map { ($0.platform, $0) }, uniquingKeysWith: { first, _ in first })
+        self.linkResolver = linkResolver
     }
 
     public static func standard() -> LiveService {
         let client = HTTPClient()
-        return LiveService(providers: [BilibiliProvider(client: client), HuyaProvider(client: client), DouyuProvider(client: client), DouyinProvider(client: client)])
+        return LiveService(
+            providers: [BilibiliProvider(client: client), HuyaProvider(client: client), DouyuProvider(client: client), DouyinProvider(client: client)],
+            linkResolver: { try await client.resolveRedirect($0) }
+        )
+    }
+
+    /// Parses a room link, share text, or room ID, expanding supported short links (e.g. v.douyin.com, b23.tv) when needed.
+    public func resolveRoomLink(_ text: String, platform: LivePlatform? = nil) async throws -> LiveRoom {
+        do {
+            return try RoomLinkParser.parse(text, platform: platform)
+        } catch LiveError.invalidRoomLink {
+            guard let shortURL = RoomLinkParser.shortLinkURL(from: text) else {
+                throw LiveError.invalidRoomLink
+            }
+            let resolved = try await linkResolver(shortURL)
+            try Task.checkCancellation()
+            return try RoomLinkParser.parse(resolved.absoluteString, platform: platform)
+        }
     }
 
     public func categories(platform: LivePlatform, refreshing: Bool = false) async throws -> [LiveCategoryGroup] {

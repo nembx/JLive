@@ -13,6 +13,7 @@ enum UIFixtures {
     static let startedRoom = LiveRoom(platform: .bilibili, roomID: "4", title: "刚刚开播的直播间", streamer: "主播四", isLive: false)
     static var service: LiveService { LiveService(providers: [FixtureProvider(), LoginRequiredFixtureProvider()]) }
     static var qrTransport: any BilibiliQRTransport { FixtureQRTransport() }
+    @MainActor static var douyinQRTransport: any DouyinQRTransport { FixtureDouyinQRTransport() }
     @MainActor static func library() -> LibraryStore {
         let suite = "jlive-ui-fixtures"
         let defaults = UserDefaults(suiteName: suite)!
@@ -34,6 +35,35 @@ private struct FixtureQRTransport: BilibiliQRTransport {
         CommandLine.arguments.contains("--fixture-qr-expired") ? .expired : .waiting
     }
     func credentials() async -> BilibiliCredentials? { nil }
+}
+
+/// A Douyin sign-in code that stays deterministic in UI tests without reaching Douyin.
+@MainActor
+private final class FixtureDouyinQRTransport: DouyinQRTransport {
+    private var task: Task<Void, Never>?
+
+    func start(onEvent: @escaping @MainActor (DouyinQREvent) -> Void) {
+        task?.cancel()
+        task = Task {
+            let code = DouyinQRLogin.Code(
+                url: URL(string: "https://www.douyin.com/passport/web/scan_qrcode/?token=fixture-douyin")!,
+                token: "fixture-douyin"
+            )
+            onEvent(.code(code))
+            if CommandLine.arguments.contains("--fixture-douyin-qr-expired") {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                onEvent(.state(.expired))
+            }
+        }
+    }
+
+    func followRedirect(_ url: URL) {}
+
+    func stop() {
+        task?.cancel()
+        task = nil
+    }
 }
 
 private actor FixtureProvider: LiveProvider {

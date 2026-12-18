@@ -165,6 +165,63 @@ final class PlayerUITests: XCTestCase {
         web.name = "B站网页登录"; web.lifetime = .keepAlways; add(web)
     }
 
+    func testDouyinLoginIsAnInAppPageWithAConfirmationCode() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--muted", "--ui-fixtures"]
+        app.launch()
+        defer { app.terminate() }
+        app.tabBars.buttons["我的"].tap()
+        let douyinLogin = app.buttons["settingsDouyinLogin"]
+        if !douyinLogin.isHittable { app.swipeUp() }
+        XCTAssertTrue(douyinLogin.waitForExistence(timeout: 5))
+        douyinLogin.tap()
+        XCTAssertTrue(app.images["douyinLoginCode"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.webViews.firstMatch.exists, "抖音登录先显示应用内二维码页，不直接打开网页")
+        XCTAssertEqual(app.descendants(matching: .any)["douyinLoginStatus"].label, "等待确认")
+        app.buttons["douyinLoginOpenApp"].tap()
+        XCTAssertTrue(app.staticTexts["douyinLoginAppMessage"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["douyinLoginWebFallback"].exists)
+        app.buttons["cancelDouyinLogin"].tap()
+    }
+
+    func testExpiredDouyinLoginCodeOffersAFreshOne() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--muted", "--ui-fixtures", "--fixture-douyin-qr-expired"]
+        app.launch()
+        defer { app.terminate() }
+        app.tabBars.buttons["我的"].tap()
+        let douyinLogin = app.buttons["settingsDouyinLogin"]
+        if !douyinLogin.isHittable { app.swipeUp() }
+        XCTAssertTrue(douyinLogin.waitForExistence(timeout: 5))
+        douyinLogin.tap()
+        XCTAssertTrue(app.buttons["刷新二维码"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["douyinLoginOpenApp"].isEnabled, "过期的二维码不能再用于确认")
+    }
+
+    func testLiveDouyinLoginCode() throws {
+        guard ProcessInfo.processInfo.environment["JLIVE_UI_LIVE_TESTS"] == "1" else { throw XCTSkip("真实抖音登录二维码验证按需启用") }
+        let app = XCUIApplication()
+        app.launchArguments = ["--muted", "--ui-fixtures", "--live-douyin-login"]
+        app.launch()
+        defer { app.terminate() }
+        app.tabBars.buttons["我的"].tap()
+        let douyinLogin = app.buttons["settingsDouyinLogin"]
+        if !douyinLogin.isHittable { app.swipeUp() }
+        XCTAssertTrue(douyinLogin.waitForExistence(timeout: 5))
+        douyinLogin.tap()
+        XCTAssertTrue(app.images["douyinLoginCode"].waitForExistence(timeout: 20), "应取得抖音返回的真实二维码")
+        Thread.sleep(forTimeInterval: 7)
+        XCTAssertEqual(app.descendants(matching: .any)["douyinLoginStatus"].label, "等待确认")
+        XCTAssertTrue(app.buttons["douyinLoginOpenApp"].isEnabled)
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "抖音真实登录二维码"; screenshot.lifetime = .keepAlways; add(screenshot)
+        app.buttons["douyinLoginWebFallback"].tap()
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 8)
+        let web = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        web.name = "抖音网页登录"; web.lifetime = .keepAlways; add(web)
+    }
+
     func testFLVPlaybackAndQualitySwitchKeepPlaying() throws {
         let app = try launchQualityFixture(fallsBack: false, videoExtension: "flv")
         defer { app.terminate() }

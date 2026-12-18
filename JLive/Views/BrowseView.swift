@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import JLiveCore
 
 struct BrowseView: View {
@@ -11,6 +12,7 @@ struct BrowseView: View {
     @State private var categoryPlatform: LivePlatform?
     @State private var searchText = ""
     @State private var directRoom: LiveRoom?
+    @State private var pendingDirectRoom: LiveRoom?
     @FocusState private var searchFocused: Bool
     @Environment(\.dismiss) private var dismiss
     private let douyinSession = DouyinSession.shared
@@ -87,9 +89,14 @@ struct BrowseView: View {
                 model.selectedCategory = category
             }
         }
-        .sheet(isPresented: $showingAddRoom) {
-            AddRoomSheet { room in directRoom = room }
-                .presentationDetents([.medium])
+        .sheet(isPresented: $showingAddRoom, onDismiss: {
+            if let room = pendingDirectRoom {
+                pendingDirectRoom = nil
+                directRoom = room
+            }
+        }) {
+            AddRoomSheet(service: service) { room in pendingDirectRoom = room }
+                .presentationDetents([.medium, .large])
         }
         .navigationDestination(item: $directRoom) { room in RoomDetailView(room: room, service: service) }
     }
@@ -252,32 +259,54 @@ struct BrowseView: View {
 }
 
 struct AddRoomSheet: View {
+    let service: LiveService
     let onOpen: (LiveRoom) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var platform = LivePlatform.bilibili
     @State private var error: String?
+    @State private var isResolving = false
+    @State private var resolveTask: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("直播间链接或房间号") {
-                    TextField("https://live.bilibili.com/…", text: $text)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                Section {
+                    HStack(alignment: .top, spacing: 8) {
+                        TextField("粘贴直播间链接、分享口令或房间号", text: $text, axis: .vertical)
+                            .lineLimit(1...4)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .disabled(isResolving)
+                            .accessibilityIdentifier("roomLinkInput")
+                            .onSubmit { openRoom() }
+                        Button("粘贴") { pasteFromClipboard() }
+                            .buttonStyle(.borderless)
+                            .disabled(isResolving)
+                            .accessibilityIdentifier("pasteRoomLink")
+                    }
                     Picker("房间号所属平台", selection: $platform) {
                         ForEach(LivePlatform.allCases) { Text($0.name).tag($0) }
                     }
+                    .disabled(isResolving)
+                } header: {
+                    Text("直播间链接或房间号")
+                } footer: {
+                    Text("支持直接粘贴各平台直播间链接、分享口令或短链，会自动识别平台；仅输入纯房间号时按所选平台打开。")
                 }
-                if let error { Text(error).foregroundStyle(.red).font(.caption) }
+                if let error {
+                    Text(error).foregroundStyle(.red).font(.caption)
+                        .accessibilityIdentifier("roomLinkError")
+                }
                 Section {
-                    Button("打开直播间") {
-                        do {
-                            let room = try RoomLinkParser.parse(text, platform: platform)
-                            dismiss()
-                            onOpen(room)
-                        } catch { self.error = error.localizedDescription }
+                    Button { openRoom() } label: {
+                        HStack(spacing: 8) {
+                            if isResolving { ProgressView().controlSize(.small) }
+                            Text(isResolving ? "正在解析链接…" : "打开直播间")
+                        }
                     }
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(isResolving || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("openRoomLink")
                 }
             }
             .navigationTitle("打开直播间").navigationBarTitleDisplayMode(.inline)
@@ -285,6 +314,41 @@ struct AddRoomSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }.accessibilityIdentifier("cancelRoomLink")
                 }
+            }
+            .onChange(of: text) { error = nil }
+            .onChange(of: platform) { error = nil }
+            .onDisappear { resolveTask?.cancel() }
+        }
+    }
+
+    private func pasteFromClipboard() {
+        guard let pasted = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !pasted.isEmpty else {
+            error = "剪贴板里没有可粘贴的内容。"
+            return
+        }
+        text = pasted
+        error = nil
+    }
+
+    private func openRoom() {
+        guard !isResolving else { return }
+        let input = text
+        let selectedPlatform = platform
+        error = nil
+        isResolving = true
+        resolveTask?.cancel()
+        resolveTask = Task {
+            defer { isResolving = false }
+            do {
+                let room = try await service.resolveRoomLink(input, platform: selectedPlatform)
+                guard !Task.isCancelled else { return }
+                onOpen(room)
+                dismiss()
+            } catch is CancellationError {
+                return
+            } catch {
+                self.error = error.localizedDescription
             }
         }
     }

@@ -169,14 +169,65 @@ struct CoreTests {
 
     @Test func roomLinksHandleCanonicalAndMobileURLs() throws {
         #expect(try RoomLinkParser.parse("https://live.bilibili.com/blanc/123?from=share").roomID == "123")
+        #expect(try RoomLinkParser.parse("https://live.bilibili.com/h5/456").roomID == "456")
         #expect(try RoomLinkParser.parse("https://m.huya.com/chuhe").platform == .huya)
+        #expect(try RoomLinkParser.parse("https://www.huya.com/chuhe.html").roomID == "chuhe")
         #expect(try RoomLinkParser.parse("36252", platform: .douyu).webURL.absoluteString == "https://www.douyu.com/36252")
+        #expect(try RoomLinkParser.parse("https://www.douyu.com/topic/LOL?rid=36252").roomID == "36252")
+        #expect(try RoomLinkParser.parse("https://m.douyu.com/room/36252").roomID == "36252")
+        #expect(try RoomLinkParser.parse("https://live.douyin.com/80017709309").platform == .douyin)
+        #expect(try RoomLinkParser.parse("https://www.douyin.com/follow/live/80017709309").roomID == "80017709309")
+        #expect(try RoomLinkParser.parse("https://webcast.amemv.com/douyin/webcast/reflow/7376429659866598196?u_code=abc").roomID == "7376429659866598196")
+        #expect(try RoomLinkParser.parse("live.douyin.com/80017709309").roomID == "80017709309")
+        #expect(try RoomLinkParser.parse("jlive://douyin/80017709309").platform == .douyin)
+    }
+
+    @Test func roomLinksExtractURLsFromShareTextAndZeroWidthCharacters() throws {
+        let douyinShare = "\u{200B}【主播正在直播】https://live.douyin.com/80017709309?enter_from=share，点击链接直接看！"
+        let douyin = try RoomLinkParser.parse(douyinShare)
+        #expect(douyin.platform == .douyin)
+        #expect(douyin.roomID == "80017709309")
+
+        let bilibiliShare = "快来看这个直播间 https://live.bilibili.com/123456\n超好看"
+        let bili = try RoomLinkParser.parse(bilibiliShare)
+        #expect(bili.platform == .bilibili)
+        #expect(bili.roomID == "123456")
+
+        let douyinShort = "8- 长按复制此条消息，打开抖音搜索 https://v.douyin.com/iYxxxxxx/复制此链接"
+        #expect(RoomLinkParser.shortLinkURL(from: douyinShort)?.absoluteString == "https://v.douyin.com/iYxxxxxx/")
+        #expect(RoomLinkParser.shortLinkURL(from: "http://b23.tv/abc123")?.absoluteString == "https://b23.tv/abc123")
+        #expect(RoomLinkParser.shortLinkURL(from: "https://evil.example/abc") == nil)
+    }
+
+    @Test func resolveRoomLinkExpandsShortLinksAndRejectsUnknownDestinations() async throws {
+        let service = LiveService(providers: []) { url in
+            if url.host == "v.douyin.com" {
+                return URL(string: "https://webcast.amemv.com/douyin/webcast/reflow/7376429659866598196?sec_user_id=1")!
+            }
+            if url.host == "b23.tv" {
+                return URL(string: "https://live.bilibili.com/778899?share_source=copy_link")!
+            }
+            return URL(string: "https://www.douyin.com/user/not_a_live")!
+        }
+
+        let douyin = try await service.resolveRoomLink("打开抖音看直播 https://v.douyin.com/iYxxxxxx/ 复制此链接")
+        #expect(douyin.platform == .douyin)
+        #expect(douyin.roomID == "7376429659866598196")
+
+        let bili = try await service.resolveRoomLink("【直播间】https://b23.tv/abc123")
+        #expect(bili.platform == .bilibili)
+        #expect(bili.roomID == "778899")
+
+        await #expect(throws: LiveError.self) {
+            _ = try await service.resolveRoomLink("https://v.douyu.com/unknown")
+        }
     }
 
     @Test(arguments: [
         "https://www.huya.com.evil.example/123", "https://evilhuya.com/123",
         "https://www.douyu.com/directory", "https://live.bilibili.com/not_a_room",
-        "https://www.huya.com/", "ftp://www.huya.com/123", "https://www.huya.com/a/b"
+        "https://www.huya.com/", "ftp://www.huya.com/123", "https://www.huya.com/a/b",
+        "https://www.douyin.com/user/MS4wLjABAAAA123"
     ]) func invalidRoomLinksAreRejected(input: String) {
         #expect(throws: LiveError.self) { try RoomLinkParser.parse(input) }
     }

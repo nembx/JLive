@@ -98,6 +98,36 @@ public actor HTTPClient: HTTPRequesting {
         for cookie in storage.cookies(for: url) ?? [] { storage.deleteCookie(cookie) }
     }
 
+    /// Follows HTTP redirects step by step (up to 5 hops) without loading full destination pages once a room URL is reached.
+    public func resolveRedirect(_ url: URL) async throws -> URL {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 12
+        configuration.timeoutIntervalForResource = 15
+        let delegate = SingleHopRedirectDelegate()
+        let hopSession = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        defer { hopSession.invalidateAndCancel() }
+
+        var current = url
+        for _ in 0..<5 {
+            var request = URLRequest(url: current)
+            request.httpMethod = "GET"
+            request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+            let (_, response) = try await hopSession.data(for: request)
+            try Task.checkCancellation()
+            guard let http = response as? HTTPURLResponse else { return current }
+            if (300..<400).contains(http.statusCode),
+               let location = http.value(forHTTPHeaderField: "Location"),
+               let next = URL(string: location, relativeTo: current)?.absoluteURL,
+               ["http", "https"].contains(next.scheme?.lowercased() ?? "") {
+                if (try? RoomLinkParser.parse(next.absoluteString)) != nil { return next }
+                current = next
+                continue
+            }
+            return http.url ?? current
+        }
+        return current
+    }
+
     private func data(_ original: URLRequest, headers: [String: String]) async throws -> Data {
         var request = original
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
@@ -153,4 +183,15 @@ func plainText(_ value: String) -> String {
         .replacingOccurrences(of: "&#39;", with: "'")
         .replacingOccurrences(of: "&lt;", with: "<")
         .replacingOccurrences(of: "&gt;", with: ">")
+}
+
+private final class SingleHopRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        nil
+    }
 }
